@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Algoritmo Generacional - Top 5</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #111827;
+      color: #f9fafb;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    canvas {
+      background: #1f2937;
+      border: 2px solid #374151;
+      border-radius: 10px;
+    }
+    .panel {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      font-size: 14px;
+    }
+    button {
+      background: #10b981;
+      color: #06281e;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #34d399;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <span id="infoGen">Generación: 1</span>
+    <span id="infoBest">Mejor distancia: --</span>
+    <span id="infoHits">Llegaron a la meta: 0</span>
+    <button id="btnSpeed">Velocidad: 1x</button>
+    <button id="btnReset">Reiniciar</button>
+  </div>
+
+  <canvas id="lienzo" width="800" height="460"></canvas>
+
+  <script>
+    const canvas = document.getElementById("lienzo");
+    const ctx = canvas.getContext("2d");
+
+    const infoGen = document.getElementById("infoGen");
+    const infoBest = document.getElementById("infoBest");
+    const infoHits = document.getElementById("infoHits");
+    const btnSpeed = document.getElementById("btnSpeed");
+    const btnReset = document.getElementById("btnReset");
+
+    const POBLACION = 60;
+    const TOP_MEJORES = 5;
+    const PASOS_MAX = 220;
+    const TASA_MUTACION = 0.08;
+    const VELOCIDAD_AGENTE = 4.2;
+
+    const inicio = { x: 70, y: 230 };
+    const meta = { x: 730, y: 230, r: 18 };
+
+    const obstaculos = [
+      { x: 250, y: 90, w: 28, h: 280 },
+      { x: 470, y: 0, w: 28, h: 210 },
+      { x: 470, y: 290, w: 28, h: 170 }
+    ];
+
+    let generacion = 1;
+    let pasoActual = 0;
+    let velocidadSim = 1;
+    let agentes = [];
+
+    function crearGenomaAleatorio() {
+      const genes = [];
+      for (let i = 0; i < PASOS_MAX; i++) {
+        genes.push((Math.random() - 0.5) * 0.45);
+      }
+      return genes;
+    }
+
+    function crearAgente(genes = crearGenomaAleatorio(), esElite = false) {
+      return {
+        x: inicio.x,
+        y: inicio.y,
+        angulo: 0,
+        genes,
+        vivo: true,
+        llego: false,
+        pasosMeta: PASOS_MAX,
+        puntaje: 0,
+        distanciaMeta: 9999,
+        esElite
+      };
+    }
+
+    function iniciarPoblacion() {
+      agentes = [];
+      for (let i = 0; i < POBLACION; i++) {
+        agentes.push(crearAgente());
+      }
+      generacion = 1;
+      pasoActual = 0;
+    }
+
+    function chocaObstaculo(x, y) {
+      if (x < 6 || x > canvas.width - 6 || y < 6 || y > canvas.height - 6) {
+        return true;
+      }
+      return obstaculos.some(
+        (o) => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h
+      );
+    }
+
+    function actualizarPaso() {
+      let algunoActivo = false;
+
+      for (const a of agentes) {
+        if (!a.vivo || a.llego) continue;
+        algunoActivo = true;
+
+        a.angulo += a.genes[pasoActual];
+        a.x += Math.cos(a.angulo) * VELOCIDAD_AGENTE;
+        a.y += Math.sin(a.angulo) * VELOCIDAD_AGENTE;
+
+        const d = Math.hypot(meta.x - a.x, meta.y - a.y);
+        a.distanciaMeta = d;
+
+        if (d <= meta.r) {
+          a.llego = true;
+          a.pasosMeta = pasoActual + 1;
+        } else if (chocaObstaculo(a.x, a.y)) {
+          a.vivo = false;
+        }
+      }
+
+      pasoActual++;
+
+      if (!algunoActivo || pasoActual >= PASOS_MAX) {
+        evolucionar();
+      }
+    }
+
+    function evaluarPuntaje(a) {
+      const d = Math.hypot(meta.x - a.x, meta.y - a.y);
+      a.distanciaMeta = d;
+
+      // Mientras más cerca de la meta, mayor puntaje
+      let puntaje = 1000 / (d + 1);
+
+      // Si llega a la meta, premia llegar en menos pasos
+      if (a.llego) {
+        puntaje += 500 + (PASOS_MAX - a.pasosMeta) * 3;
+      } else if (!a.vivo) {
+        // Penalización leve por chocar antes de tiempo
+        puntaje *= 0.65;
+      }
+
+      a.puntaje = puntaje;
+    }
+
+    function cruzarYMutacion(padreA, padreB) {
+      const corte = Math.floor(Math.random() * PASOS_MAX);
+      const hijo = [];
+
+      for (let i = 0; i < PASOS_MAX; i++) {
+        let gen = i < corte ? padreA.genes[i] : padreB.genes[i];
+        if (Math.random() < TASA_MUTACION) {
+          gen += (Math.random() - 0.5) * 0.25;
+        }
+        hijo.push(gen);
+      }
+
+      return hijo;
+    }
+
+    function evolucionar() {
+      agentes.forEach(evaluarPuntaje);
+
+      // Ordena de mayor a menor y selecciona los 5 mejores
+      agentes.sort((a, b) => b.puntaje - a.puntaje);
+      const top5 = agentes.slice(0, TOP_MEJORES);
+
+      const llegaron = agentes.filter((a) => a.llego).length;
+      infoBest.textContent = `Mejor distancia: ${Math.round(top5[0].distanciaMeta)} px`;
+      infoHits.textContent = `Llegaron a la meta: ${llegaron}`;
+
+      const nuevaPoblacion = [];
+
+      // Conserva intactos a los 5 mejores (elitismo)
+      for (const campeon of top5) {
+        nuevaPoblacion.push(crearAgente([...campeon.genes], true));
+      }
+
+      // El resto nace cruzando parejas elegidas al azar dentro del Top 5
+      while (nuevaPoblacion.length < POBLACION) {
+        const p1 = top5[Math.floor(Math.random() * TOP_MEJORES)];
+        const p2 = top5[Math.floor(Math.random() * TOP_MEJORES)];
+        nuevaPoblacion.push(crearAgente(cruzarYMutacion(p1, p2), false));
+      }
+
+      agentes = nuevaPoblacion;
+      generacion++;
+      pasoActual = 0;
+      infoGen.textContent = `Generación: ${generacion}`;
+    }
+
+    function dibujar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Obstáculos
+      ctx.fillStyle = "#4b5563";
+      for (const o of obstaculos) {
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+      }
+
+      // Inicio
+      ctx.fillStyle = "#3b82f6";
+      ctx.beginPath();
+      ctx.arc(inicio.x, inicio.y, 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Meta
+      ctx.fillStyle = "#10b981";
+      ctx.beginPath();
+      ctx.arc(meta.x, meta.y, meta.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Agentes
+      for (const a of agentes) {
+        ctx.fillStyle = a.esElite
+          ? "#facc15"
+          : a.llego
+          ? "#34d399"
+          : a.vivo
+          ? "rgba(255, 255, 255, 0.72)"
+          : "rgba(239, 68, 68, 0.35)";
+
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.esElite ? 5.5 : 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function ciclo() {
+      for (let i = 0; i < velocidadSim; i++) {
+        actualizarPaso();
+      }
+      dibujar();
+      requestAnimationFrame(ciclo);
+    }
+
+    btnSpeed.addEventListener("click", () => {
+      velocidadSim = velocidadSim === 1 ? 5 : velocidadSim === 5 ? 15 : 1;
+      btnSpeed.textContent = `Velocidad: ${velocidadSim}x`;
+    });
+
+    btnReset.addEventListener("click", () => {
+      iniciarPoblacion();
+      infoGen.textContent = "Generación: 1";
+      infoBest.textContent = "Mejor distancia: --";
+      infoHits.textContent = "Llegaron a la meta: 0";
+    });
+
+    iniciarPoblacion();
+    ciclo();
+  </script>
+</body>
+</html>
