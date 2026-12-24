@@ -1,0 +1,1 @@
+# simulaci-n-completa-de-un-algoritmo-generacional-evolutivo-
